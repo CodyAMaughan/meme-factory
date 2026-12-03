@@ -513,7 +513,7 @@ function postCard() {
     return el('section', { class: 'card-box state confirm', role: 'dialog', 'aria-label': 'Confirm post' },
       el('p', { class: 'lbl' }, 'Confirm'),
       el('h2', {}, `Post to ${name}?`),
-      p.description ? el('blockquote', { style: 'margin:0;padding:8px 12px;border-left:3px solid var(--ink);white-space:pre-wrap' }, p.description) : null,
+      p.description ? el('blockquote', { style: 'margin:0;padding:8px 12px;border-left:3px solid var(--ink);white-space:pre-wrap;overflow-wrap:anywhere' }, p.description) : null,
       el('div', { class: 'muted' }, p.description
         ? (s.settings?.signature ? 'Your description, then signed “Fresh from the Meme Factory”.' : 'Your description, no sign-off.')
         : (s.settings?.signature ? 'Signed “Fresh from the Meme Factory”.' : 'Just the meme, no message.')),
