@@ -185,7 +185,7 @@ Pictures come from the Meme Factory's own [memegen](https://github.com/jacebrown
 Set them like the Jev key (shell profile or `env` in `~/.claude/settings.json`) and restart Claude Code.
 
 - **memegen.link's own key.** memegen.link issues API keys to [GitHub sponsors](https://github.com/sponsors/jacebrowning) ($10/month and up) and on request. Set `MEMEGEN_URL=https://api.memegen.link` and `MEMEGEN_API_KEY`.
-- **Host memegen yourself.** It's MIT-licensed and small. Stock memegen always watermarks unless it can reach memegen.link's private key service, so self-hosting needs two settings on the server: `DEFAULT_WATERMARK` (empty for none) and `API_KEYS` (comma-separated keys it accepts). Point the mod at it with `MEMEGEN_URL`.
+- **Host memegen yourself.** It's MIT-licensed and small. Stock memegen always watermarks unless it can reach memegen.link's private key service, so self-hosting needs two settings on the server: `DEFAULT_WATERMARK` (empty for none) and `API_KEYS` (comma-separated keys it accepts). Also set `DOMAIN` to the server's public host name, such as `memes.example.com`. Without it, memegen gives `http://localhost:5000` as the address in every template and image URL it returns. The mod builds its own URLs from `MEMEGEN_URL`, so memes still work, but anyone following those URLs from the API gets a dead link. Point the mod at it with `MEMEGEN_URL`.
 
 Previews in the browser gallery and posted links use the plain URL, so they show the watermark. Images the mod downloads, shows in the panel, and uploads to Slack use the key.
 
