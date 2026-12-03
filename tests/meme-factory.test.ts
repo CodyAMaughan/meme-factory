@@ -1231,6 +1231,21 @@ test("with no MEMEGEN_URL, the Meme Factory's own server is used, asked with the
   expect(downloads.every((argv) => argv.at(-1)!.startsWith('https://memegen-production-ff31.up.railway.app/images/'))).toBe(true)
 })
 
+test("a server that gives the wrong address in its URLs (memegen without DOMAIN) doesn't change where memes come from", async ($, on) => {
+  // Stock memegen without DOMAIN says it lives at http://localhost:5000 (#11). The mod builds
+  // every URL from MEMEGEN_URL and never follows the server's own blank or example URLs.
+  const local = (id: string) => ({ blank: `http://localhost:5000/images/${id}.png`, example: { text: ['top', 'bottom'], url: `http://localhost:5000/images/${id}/top/bottom.png` } })
+  const { clock, log } = factory(on, {
+    env: { MEMEGEN_URL: '' },
+    serverTemplates: [{ id: 'tradeoffer', name: 'Trade Offer', lines: 2, ...local('tradeoffer') }, { id: 'drake', name: 'Drakeposting', lines: 2, ...local('drake') }],
+  })
+  await draftsReady($, clock)
+  const downloads = log.ran.filter((argv) => argv[0] === 'curl' && argv.includes('-o'))
+  expect(downloads.length > 0).toBe(true)
+  expect(downloads.every((argv) => argv.at(-1)!.startsWith('https://memegen-production-ff31.up.railway.app/images/'))).toBe(true)
+  expect([...log.fetched, ...log.ran.flat()].some((s) => String(s).includes('localhost:5000'))).toBe(false)
+})
+
 test("if the Meme Factory's server is down, memes come from memegen.link instead", async ($, on) => {
   const { clock, log } = factory(on, { env: { MEMEGEN_URL: '' } })
   await draftsReady($, clock)
