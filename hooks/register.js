@@ -54,6 +54,10 @@ import {
   posterOutcome,
   posterHooks,
   posterPrompt,
+  cleanDescription,
+  describedIn,
+  slackMessage,
+  DESCRIPTION_MAX,
   postingConnectors,
   resolveDestination,
   resultText,
@@ -139,7 +143,7 @@ const approvedPaths = new Set()
 function memePaths() {
   return [...approvedPaths, ...(job.drafts ?? []).map((d) => memePath(d.url))]
 }
-let settings = { askBeforePost: true, signature: true, quality: 'best', checkPictures: true, favorites: [] }
+let settings = { askBeforePost: true, signature: true, defaultDescription: '', quality: 'best', checkPictures: true, favorites: [] }
 
 function freshJob() {
   return {
@@ -162,8 +166,10 @@ function freshJob() {
     pending: null,
     // The picture check: { state: 'running' | 'done' | 'skipped', fixed }
     check: null,
-    // Posting the approved meme: { stage: 'pick' | 'confirm' | 'posting' | 'done' | 'error', choice, target, link, error }
+    // Posting the approved meme: { stage: 'pick' | 'confirm' | 'posting' | 'done' | 'error', choice, target, description, link, error }
     post: null,
+    // The person's own words to post with the meme. Empty: Settings' default description, if any.
+    description: '',
     posted: [],
     chat: [],
   }
@@ -889,9 +895,21 @@ function choose($, dest) {
   }
   if (!dest) return
   const target = dest.kind === 'claude' ? { kind: 'claude', where: dest.target, name: dest.target } : { kind: 'slack', id: dest.id, name: dest.name }
-  job = { ...job, post: { stage: settings.askBeforePost ? 'confirm' : 'posting', target } }
+  // The description is fixed here: what the confirm shows is what's posted.
+  job = { ...job, post: { stage: settings.askBeforePost ? 'confirm' : 'posting', target, description: postDescription() } }
   changed($)
   if (!settings.askBeforePost) $.clock.after(0, () => postNow($))
+}
+
+// What goes out with the meme: the person's description, or the default from Settings.
+function postDescription() {
+  return cleanDescription(job.description || settings.defaultDescription)
+}
+
+function setDescription($, text) {
+  if (!job.approved || job.post?.stage === 'posting') return
+  job = { ...job, description: cleanDescription(text) }
+  changed($)
 }
 
 function confirmPost($) {
@@ -951,7 +969,7 @@ async function postToSlack($) {
       file_id: ticket.fileId,
       channel_id: target.id,
       title: caption.slice(0, 100),
-      ...(settings.signature ? { initial_comment: SIGNATURE } : {}),
+      ...(slackMessage(job.post?.description, settings.signature) ? { initial_comment: slackMessage(job.post?.description, settings.signature) } : {}),
     })
     if (done?.isError || done?.deny) throw new Error(String(done.deny ?? resultText(done) ?? 'Slack refused the post').slice(0, 160))
     const link = firstSlackLink(resultText(done))
@@ -1031,7 +1049,7 @@ async function postByAgent($) {
     if (!posterHooks(posterFiles)) throw new Error("the posting helper can't run safely here: the cache folder's path has unusual characters")
     await $.fs.write(`${posterFiles}-path`, memePath(draft.url))
     await $.fs.write(`${posterFiles}-posted`, '')
-    const spawned = await $.agent.spawn({ subagentType: 'meme-factory:poster', prompt: posterPrompt(draft, target.where, settings.signature), description: 'Posting a meme' })
+    const spawned = await $.agent.spawn({ subagentType: 'meme-factory:poster', prompt: posterPrompt(draft, target.where, settings.signature, job.post?.description), description: 'Posting a meme' })
     if (!spawned?.agentId) throw new Error(spawned?.deny ?? "the posting helper didn't start")
     ownAgents.add(spawned.agentId)
     poster = { agentId: spawned.agentId }
@@ -1102,10 +1120,11 @@ async function chat($, message) {
   }
   if (reply) job = { ...job, chat: [...job.chat, { role: 'factory', text: reply }] }
   changed($)
-  await act($, action)
+  await act($, action, text)
 }
 
-async function act($, action) {
+// message: the person's words this action came from. A description must be in them.
+async function act($, action, message = '') {
   const draftIndex = Number(action?.draft) - 1
   const hasDraft = Number.isInteger(draftIndex) && draftIndex >= 0 && draftIndex < job.drafts.length
   switch (action?.type) {
@@ -1121,9 +1140,15 @@ async function act($, action) {
     case 'approve':
       if (action.draft != null && !hasDraft) return
       return approve($, hasDraft ? draftIndex : job.selected)
+    case 'describe': {
+      const said = describedIn(action.description, message)
+      if (!job.approved || (!said && String(action.description ?? '').trim())) return
+      return setDescription($, said)
+    }
     case 'post': {
       if (job.post?.stage === 'posting') return choose($, null)
       if (action.draft != null && !hasDraft) return
+      const said = describedIn(action.description, message)
       const words = String(action.destination ?? '').slice(0, 100)
       // No place named: only a channel the person already picked counts.
       if (!words.trim() && !job.post?.choice) {
@@ -1135,6 +1160,7 @@ async function act($, action) {
       if (job.approved && hasDraft && job.drafts[draftIndex]?.id !== job.approved.id) backToDrafts($)
       if (!job.approved) await approve($, hasDraft ? draftIndex : job.selected)
       if (!job.approved) return
+      if (said) setDescription($, said)
       if (!connectors.slack && !connectors.others.length) await refreshConnectors($)
       return choose($, words.trim() ? resolveDestination(words, connectors.channels, settings.favorites) : job.post.choice)
     }
@@ -1278,7 +1304,10 @@ async function onGalleryEvent($, ev) {
   }
   if (ev.type === 'new' && text(ev.request)) startJob($, text(ev.request), '')
   if (ev.type === 'back' && job.status === 'approved' && job.post?.stage !== 'posting') backToDrafts($)
+  // The page's description box: on its own, and with the Post button so a last edit isn't lost.
+  if (ev.type === 'describe' && typeof ev.description === 'string') setDescription($, ev.description.slice(0, DESCRIPTION_MAX))
   if (ev.type === 'post' && job.approved) {
+    if (typeof ev.description === 'string') setDescription($, ev.description.slice(0, DESCRIPTION_MAX))
     const channel = connectors.channels.find((c) => c.id === ev.channelId)
     if (channel) choose($, { kind: 'slack', id: channel.id, name: channel.name })
     else if (text(ev.target)) choose($, resolveDestination(text(ev.target), connectors.channels, settings.favorites))
@@ -1298,6 +1327,7 @@ function cleanSettings(stored) {
   return {
     askBeforePost: typeof s.askBeforePost === 'boolean' ? s.askBeforePost : true,
     signature: typeof s.signature === 'boolean' ? s.signature : true,
+    defaultDescription: cleanDescription(typeof s.defaultDescription === 'string' ? s.defaultDescription : ''),
     quality: s.quality === 'fast' ? 'fast' : 'best',
     checkPictures: s.checkPictures !== false,
     favorites: (Array.isArray(s.favorites) ? s.favorites : [])
@@ -1316,6 +1346,7 @@ async function saveSettings($, patch) {
   const next = { ...settings }
   if (typeof patch.askBeforePost === 'boolean') next.askBeforePost = patch.askBeforePost
   if (typeof patch.signature === 'boolean') next.signature = patch.signature
+  if (typeof patch.defaultDescription === 'string') next.defaultDescription = cleanDescription(patch.defaultDescription)
   if (patch.quality === 'best' || patch.quality === 'fast') next.quality = patch.quality
   if (typeof patch.checkPictures === 'boolean') next.checkPictures = patch.checkPictures
   if (Array.isArray(patch.favorites)) {
@@ -1668,6 +1699,7 @@ function postingView($, el, e) {
         row(el, [Button({ key: 'slack-retry', label: 'Try again', hotkey: 'r', plain: true, onPress: () => refreshConnectors($, true) })]),
       )
     }
+    rows.push(...descriptionRows($, el, e))
     rows.push(
       ...keys(
         $,
@@ -1675,6 +1707,8 @@ function postingView($, el, e) {
         e,
         [
           ...(choice ? [Button({ key: 'post', label: `Post to ${choiceLabel(choice)}`, hotkey: 'p', plain: true, onPress: () => choose($, choice) })] : []),
+          // d moves the keyboard to the description box, as t does for the chat box.
+          ...(inline ? [] : [Button({ key: 'describe', label: 'Description', hotkey: 'd', plain: true, onPress: () => $.ui.focus({ requestId: e.requestId, key: 'description' }).catch(() => {}) })]),
           Button({ key: 'back', label: 'Back', hotkey: 'b', plain: true, onPress: () => backToDrafts($) }),
         ],
         { draft },
@@ -1697,8 +1731,10 @@ function postingView($, el, e) {
   }
 
   if (post.stage === 'confirm') {
+    const said = post.description ?? ''
     const ask = [
       Text({ bold: true, color: 'permission', wrap: 'wrap', children: [`Post to ${targetLabel(post.target)}?`] }),
+      ...(said ? [Text({ wrap: inline ? 'truncate-end' : 'wrap', children: [`“${said}”`] })] : []),
       row(el, [
         Button({ key: 'confirm', label: 'Post it', hotkey: 'y', plain: true, autoFocus: true, onPress: () => confirmPost($) }),
         Button({ key: 'cancel', label: 'Cancel', hotkey: 'n', plain: true, onPress: () => cancelPost($) }),
@@ -1708,7 +1744,8 @@ function postingView($, el, e) {
     else {
       rows.push(Box({ flexDirection: 'column', borderStyle: 'round', paddingX: 1, children: ask }))
       const how = post.target.kind === 'claude' ? 'A helper posts the link with your connectors · ' : ''
-      rows.push(Text({ dimColor: true, wrap: 'wrap', children: [`${how}${settings.signature ? 'Signed "Fresh from the Meme Factory" · Settings in v' : 'Just the meme, no message · Settings in v'}`] }))
+      const message = said ? (settings.signature ? 'Your description, then signed "Fresh from the Meme Factory"' : 'Your description, no sign-off') : settings.signature ? 'Signed "Fresh from the Meme Factory"' : 'Just the meme, no message'
+      rows.push(Text({ dimColor: true, wrap: 'wrap', children: [`${how}${message} · Settings in v`] }))
     }
     rows.push(...keys($, el, e, [], { draft, withNew: false }))
   }
@@ -1755,6 +1792,31 @@ function postingView($, el, e) {
 
   if (!inline && job.posted.length && post.stage !== 'done') rows.push(Text({ dimColor: true, wrap: 'truncate-end', children: [`Sent so far: ${job.posted.join(', ')}`] }))
   return rows
+}
+
+// The optional description on the Post-to screen. Docked: a box (d), and what's set so far.
+// Inline there's no room: the chat box sets it ("say 'happy Friday' with it").
+function descriptionRows($, el, e) {
+  const { Text, Input } = el
+  const said = job.description
+  const fallback = !said && settings.defaultDescription
+  const line = said ? Text({ wrap: 'wrap', children: [`Description: “${said}”`] }) : fallback ? Text({ dimColor: true, wrap: 'wrap', children: [`Description: “${fallback}” (default from Settings)`] }) : null
+  if (e.props?.placement === 'inline') return said ? [Text({ dimColor: true, wrap: 'truncate-end', children: [`“${said}”`] })] : []
+  return [
+    ...(line ? [line] : []),
+    Input({
+      key: 'description',
+      label: 'Description',
+      placeholder: said ? 'a new description, or a space to clear it' : 'optional: say something with the meme',
+      value: '',
+      submitLabel: 'set',
+      // Like the chat box: returns at once, then the keyboard goes back to the header for the hotkeys.
+      onSubmit: (value, input) => {
+        $.clock.after(0, () => $.ui.focus({ requestId: input.requestId, key: 'header' }).catch(() => {}))
+        setDescription($, value)
+      },
+    }),
+  ]
 }
 
 // ---------- Chat ----------

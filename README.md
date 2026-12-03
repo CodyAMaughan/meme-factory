@@ -99,6 +99,8 @@ After you approve, the **Post to** list shows where it can go:
 | **Through Claude** | Other connectors that can post (Gmail, or a Slack connection that can't upload), or anything you say in the chat box ("my LinkedIn", "#team on Slack"). After you confirm, the mod's posting helper, a background agent, finds the place with your connectors and posts the meme's link. Its answer comes back to the panel; your conversation with Claude never sees it. |
 | **+ Add a connector** | Asks Claude to find one in the [connector directory](https://claude.ai/directory) and show you its Connect card. |
 
+**A description** goes out with the meme if you write one: in the **Description** box on the Post-to screen (`d` in the panel), or in the chat box ("post it to #team and say 'happy Friday'"). It's posted exactly as you wrote it, before the sign-off (or on its own when signing is off), and the confirm shows it. The chat box only ever uses words you typed. Leave it empty and the default description from **Settings** is used, if you set one.
+
 **Ask before posting** is on by default: every post waits for your **Post it** in the panel or the gallery, whichever way it goes out. Posts Claude makes for you in the conversation are held when Claude calls the connector, with a **Post it / Don't post** question, in every permission mode.
 
 The posting helper is held to its job by its own hooks: it uses only your connectors (no shell, no files), and it posts once, and only the meme you approved. The panel shows the post the helper's hooks recorded, not what the helper says it did.
@@ -125,8 +127,8 @@ In a wide window (about 144+ columns) the panel docks beside the transcript. In 
 Press `v` in the panel, or run `/meme gallery`. Everything there goes straight back to your session:
 
 - **Drafts:** pick with a click or `1` `2` `3`, **Approve** with `a`, **Remix all** with `r`, and `/` for the chat box.
-- **Post it:** favorites, a searchable list of your Slack channels, then **Post to #channel** (`p`), confirm (`y` / `n`), and the message link.
-- **Settings** (`/meme settings`), saved as you change them: ask before posting, signing posts, favorites (in order, reorderable), and which connectors this session can post through.
+- **Post it:** favorites, a searchable list of your Slack channels, an optional description, then **Post to #channel** (`p`), confirm (`y` / `n`), and the message link.
+- **Settings** (`/meme settings`), saved as you change them: ask before posting, signing posts, a default description, favorites (in order, reorderable), and which connectors this session can post through.
 
 It's a small local server (`gallery/server.py`, standard library only) on `127.0.0.1`. It answers only requests that carry the session's random token, refuses other origins and hosts, and stops when the session ends.
 
