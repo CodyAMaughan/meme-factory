@@ -1123,6 +1123,14 @@ async function chat($, message) {
   await act($, action, text)
 }
 
+// The chat model's description wasn't in the person's message, so it isn't used. Say so, rather than
+// acting without the words they asked for.
+function notYourWords($, outcome) {
+  const text = `I can only use words you typed for the description, so I ${outcome}. Put them in quotes ("say 'happy Friday'"), or use the Description box.`
+  job = { ...job, chat: [...job.chat, { role: 'factory', text }] }
+  changed($)
+}
+
 // message: the person's words this action came from. A description must be in them.
 async function act($, action, message = '') {
   const draftIndex = Number(action?.draft) - 1
@@ -1142,13 +1150,16 @@ async function act($, action, message = '') {
       return approve($, hasDraft ? draftIndex : job.selected)
     case 'describe': {
       const said = describedIn(action.description, message)
-      if (!job.approved || (!said && String(action.description ?? '').trim())) return
+      if (!job.approved) return
+      if (!said && String(action.description ?? '').trim()) return notYourWords($, "didn't set it")
       return setDescription($, said)
     }
     case 'post': {
       if (job.post?.stage === 'posting') return choose($, null)
       if (action.draft != null && !hasDraft) return
       const said = describedIn(action.description, message)
+      // Words the person asked for that the model didn't copy exactly: don't post the meme without them.
+      if (!said && String(action.description ?? '').trim()) return notYourWords($, "didn't post it")
       const words = String(action.destination ?? '').slice(0, 100)
       // No place named: only a channel the person already picked counts.
       if (!words.trim() && !job.post?.choice) {

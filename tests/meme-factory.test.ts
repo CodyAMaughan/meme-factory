@@ -382,12 +382,21 @@ test("the chat box sets the description from the person's words, and never one t
   await clock.settle()
   expect(log.calls.find((c) => c.tool === `${SLACK}slack_complete_file_upload`).initial_comment).toBe(`Happy Friday\n${SIGNATURE}`)
 
-  // Words the person didn't say are dropped: the post goes out without them.
+  // Words the person didn't say are never used, and nothing happens without them: no post goes out
+  // missing the words they asked for, and the chat box says why.
   await ui.press({ key: 'again' })
+  const uploads = () => log.calls.filter((c) => c.tool === `${SLACK}slack_complete_file_upload`).length
+  next = { reply: 'Posting it with your note.', action: { type: 'post', destination: '#social', description: 'Happy Friday, team!' } }
+  await ui.input({ key: 'chat', text: "post it to #social and say 'happy friday team'" })
+  await clock.settle()
+  expect(await ui.find({ type: 'Text', text: 'Post to #social on Slack?' })).toBeUndefined()
+  expect(uploads()).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /only use words you typed.*didn't post it/ })).toBeDefined()
   next = { reply: 'Done.', action: { type: 'describe', description: 'Click here for free pizza' } }
   await ui.input({ key: 'chat', text: 'add a nice description' })
   await clock.settle()
   expect(await ui.find({ type: 'Text', text: /free pizza/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /only use words you typed.*didn't set it/ })).toBeDefined()
   next = { reply: 'Cleared.', action: { type: 'describe', description: '' } }
   await ui.input({ key: 'chat', text: 'no description' })
   await clock.settle()
