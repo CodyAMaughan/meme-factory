@@ -146,6 +146,8 @@
   .msg.factory .who { color: var(--ink); }
   .chat form { display: flex; gap: 8px; }
   .chat form input { flex: 1; }
+  textarea.in { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--field); border-radius: 10px; padding: 10px 12px; resize: vertical; min-height: 64px; width: 100%; box-sizing: border-box; }
+  textarea.in:focus { outline: 3px solid var(--ink); outline-offset: 2px; }
   .chat .send { background: var(--ink); color: var(--bg); border-color: var(--ink); padding: 0 16px; }
 
   /* Settings */
@@ -202,6 +204,9 @@ let favDraft = null // the favorites being edited on the Settings tab
 let channelFilter = ''
 let choice = null // the channel picked in the Post card: { channelId } or { target }
 let chatDraft = ''
+let descDraft = null // the description being typed in the Post card, until the mod has it
+let descSeen = ''
+let defaultDraft = null // the default description being edited on the Settings tab
 let showPicker = false // the meme picker is open
 let tplQuery = ''
 
@@ -476,7 +481,27 @@ function choiceName(c) {
 function post() {
   const c = currentChoice()
   if (!c) return
-  send(c.channelId ? { type: 'post', channelId: c.channelId } : { type: 'post', target: c.target })
+  // The description goes with the post, so an edit that hasn't been sent yet isn't lost.
+  const description = descDraft ?? state.description ?? ''
+  send(c.channelId ? { type: 'post', channelId: c.channelId, description } : { type: 'post', target: c.target, description })
+}
+
+// The optional description: posted with the meme, before the sign-off.
+function descriptionBox() {
+  const s = state
+  // A description set elsewhere (the chat, the panel) replaces one not being typed here.
+  if ((s.description || '') !== descSeen) {
+    descSeen = s.description || ''
+    if (document.activeElement?.id !== 'description') descDraft = null
+  }
+  const fallback = s.settings?.defaultDescription || ''
+  return el('div', { style: 'display:flex;flex-direction:column;gap:8px' },
+    el('label', { class: 'lbl', for: 'description' }, 'Description (optional)'),
+    el('textarea', { class: 'in', id: 'description', maxlength: '500', rows: '2',
+      placeholder: fallback ? `Default: ${fallback}` : 'Say something with the meme: for everyone who sat through the deploy today',
+      value: descDraft ?? s.description ?? '',
+      oninput: (e) => (descDraft = e.target.value),
+      onchange: (e) => send({ type: 'describe', description: e.target.value }) }))
 }
 
 function postCard() {
@@ -488,7 +513,10 @@ function postCard() {
     return el('section', { class: 'card-box state confirm', role: 'dialog', 'aria-label': 'Confirm post' },
       el('p', { class: 'lbl' }, 'Confirm'),
       el('h2', {}, `Post to ${name}?`),
-      el('div', { class: 'muted' }, s.settings?.signature ? 'Signed “Fresh from the Meme Factory”.' : 'Just the meme, no message.'),
+      p.description ? el('blockquote', { style: 'margin:0;padding:8px 12px;border-left:3px solid var(--ink);white-space:pre-wrap;overflow-wrap:anywhere' }, p.description) : null,
+      el('div', { class: 'muted' }, p.description
+        ? (s.settings?.signature ? 'Your description, then signed “Fresh from the Meme Factory”.' : 'Your description, no sign-off.')
+        : (s.settings?.signature ? 'Signed “Fresh from the Meme Factory”.' : 'Just the meme, no message.')),
       el('div', { class: 'row' },
         el('button', { class: 'btn primary', style: 'flex:1', id: 'confirm', onclick: () => send({ type: 'confirm' }) }, 'Post it', el('span', { class: 'kbd' }, 'Y')),
         el('button', { class: 'btn', style: 'flex:1', onclick: () => send({ type: 'cancel' }) }, 'Cancel', el('span', { class: 'kbd' }, 'N'))))
@@ -555,6 +583,7 @@ function postCard() {
       el('div', { class: 'row', style: 'gap:8px' }, s.others.map((label) =>
         el('button', { class: 'chip words' + (c?.target === label ? ' on' : ''), onclick: () => { choice = { target: label }; render() } }, label)))) : null,
     el('button', { class: 'linkish', onclick: () => send({ type: 'addConnector' }) }, svg(ICON.plus, 16), 'Add a connector'),
+    descriptionBox(),
     el('button', { class: 'btn primary', style: 'width:100%', disabled: !c, onclick: post }, c ? `Post to ${choiceName(c)}` : 'Pick where to post', el('span', { class: 'kbd' }, 'P')),
     el('div', { class: 'muted' }, s.settings?.askBeforePost ? 'You confirm first. ' : 'Ask-before-posting is off: this posts right away. ',
       el('button', { class: 'linkish', style: 'font-size:13px;padding:0', onclick: () => { tab = 'settings'; render() } }, 'Settings')),
@@ -649,7 +678,13 @@ function settingsView() {
     el('section', { class: 'card-box' },
       el('h2', {}, 'Posting'),
       toggle('ask', 'Ask before posting', 'You confirm every post (“Post to #social on Slack?”) in the panel or here. Posts Claude makes for you elsewhere ask first too, even in auto mode.', s.askBeforePost !== false, 'askBeforePost'),
-      toggle('sign', 'Sign posts “Fresh from the Meme Factory”', 'Adds the line to Slack posts, with “Meme Factory” linking to the mod on GitHub.', s.signature !== false, 'signature')),
+      toggle('sign', 'Sign posts “Fresh from the Meme Factory”', 'Adds the line to Slack posts, with “Meme Factory” linking to the mod on GitHub.', s.signature !== false, 'signature'),
+      el('div', { style: 'display:flex;flex-direction:column;gap:6px' },
+        el('label', { for: 'default-description' }, el('b', { style: 'font-size:16px' }, 'Default description')),
+        el('span', { class: 'muted', style: 'font-size:14px' }, 'Posted with the meme when you leave its description empty. Leave this empty for none.'),
+        el('textarea', { class: 'in', id: 'default-description', maxlength: '500', rows: '2', value: defaultDraft ?? s.defaultDescription ?? '',
+          oninput: (e) => (defaultDraft = e.target.value),
+          onchange: (e) => saveSettings({ defaultDescription: e.target.value }) }))),
     el('section', { class: 'card-box' },
       el('h2', {}, 'Drafting'),
       el('label', { class: 'switch-row' },
@@ -709,7 +744,7 @@ document.addEventListener('keydown', (e) => {
 })
 
 $('tab-drafts').onclick = () => { tab = 'drafts'; render() }
-$('tab-settings').onclick = () => { tab = 'settings'; favDraft = null; render() }
+$('tab-settings').onclick = () => { tab = 'settings'; favDraft = null; defaultDraft = null; render() }
 poll()
 </script>
 </body>

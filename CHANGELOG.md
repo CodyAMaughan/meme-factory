@@ -2,6 +2,16 @@
 
 All notable changes to Meme Factory. Versions follow [semantic versioning](https://semver.org).
 
+## 0.13.0 (2026-12-13)
+
+- **Say something with your meme.** A description can now go out with the meme: in the **Description** box on the Post-to screen (`d` in the panel), on the gallery's Post card, or from the chat box ("post it to #team and say 'happy Friday'"). Thanks to [@plainenough](https://github.com/plainenough) (#12, #14).
+  - **Exactly as you wrote it:** it's posted before the sign-off, or on its own when signing is off. In Slack, `<`, `>` and `&` are escaped, so `<!channel>` or a `<url|label>` shows as typed instead of pinging a channel or becoming a link.
+  - **The confirm shows it,** and what it shows is what's posted: the description is fixed when you pick where to post.
+  - **The chat box only uses words you typed.** If the model's copy isn't in your message, it doesn't post or set the description, and says so.
+  - **Posts through Claude** (Gmail, link-only Slack) pass it to the posting helper as your words, to post unchanged. The helper's hooks are the same: one post, only the meme you approved.
+  - **A default description** in Settings is used when the box is left empty.
+- **Self-hosting memegen: set `DOMAIN`.** Without it memegen gives `http://localhost:5000` in every template and image URL it returns. The README now says so, and a test pins that the mod builds its URLs from `MEMEGEN_URL` and never follows the server's own. The Meme Factory's server now has it set. Thanks to [@plainenough](https://github.com/plainenough) (#11, #13).
+
 ## 0.12.4 (2026-10-12)
 
 - **Memes no longer jam on Windows.** They stopped at "The factory jammed: … `$.process.run(mkdir)` failed to start: ENOENT".
