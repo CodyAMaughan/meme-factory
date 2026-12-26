@@ -135,7 +135,7 @@ type Rig = {
 // Stubs everything the mod reaches: the model, the shell, files, the store, and three
 // connectors: Slack (postable, uploads), Gmail (postable) and Microsoft 365 (Teams search only).
 function factory(on, rig: Rig = {}) {
-  const log = { stdins: [] as string[], ran: [] as string[][], submitted: [] as string[], copied: [] as string[], calls: [] as any[], asked: [] as string[], prompts: [] as string[], models: [] as Array<{ system: string; model: string }>, written: [] as Array<{ path: string; text: string }>, fetched: [] as string[] }
+  const log = { stdins: [] as string[], ran: [] as string[][], submitted: [] as string[], copied: [] as string[], calls: [] as any[], asked: [] as string[], prompts: [] as string[], models: [] as Array<{ system: string; model: string }>, written: [] as Array<{ path: string; text: string }>, fetched: [] as string[], opened: [] as Array<{ focus: boolean }> }
   const saved = new Map<string, unknown>([...Object.entries(rig.store ?? {}), ...(rig.settings ? ([['settings', rig.settings]] as [string, unknown][]) : [])])
   const clock = mock.clock(on)
   on('session.start', () => ({ cwd: '/work' }))
@@ -145,7 +145,12 @@ function factory(on, rig: Rig = {}) {
   on('command.register', () => ({ value: undefined }))
   // A narrow terminal holds back a pane the mod opens on its own; one you open is placed at any width.
   let placed = false
+  on('ui.close', () => {
+    placed = false
+    return { value: undefined }
+  })
   on('ui.open', ($, e) => {
+    log.opened.push({ focus: Boolean(e.focus) })
     placed = !rig.narrow || Boolean(e.focus)
     return { value: placed ? { isPlaced: true } : { isPlaced: false, reason: 'opened unasked under 144 columns (100 now)' } }
   })
@@ -688,6 +693,76 @@ test("the band's Open the panel button opens the pane as yours, so it's placed",
   expect(await pane.find({ key: 'approve' })).toBeDefined()
   // The docked pane has no such button: it is already open.
   expect(await pane.find({ key: 'open-pane' })).toBeUndefined()
+})
+
+test("opened from the band, the pane asks for the keyboard again once the band is gone", async ($, on) => {
+  // The band holds the keyboard while its button is pressed, so Claude Code refuses it to the pane then.
+  const { clock, log } = factory(on, { narrow: true })
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => $.ui.resolve(e).Text({ children: ['the engine band'] }))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.tool.call({ tool: TOOL, tool_use_id: 't1', request: 'standups that run long' })
+  await clock.settle()
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await band.press({ key: 'open-pane' })
+  const before = log.opened.filter((o) => o.focus).length
+  await clock.advance(100)
+  expect(log.opened.filter((o) => o.focus).length).toBeGreaterThan(before)
+  // It gives up rather than asking forever.
+  await clock.advance(5000)
+  const settled = log.opened.length
+  await clock.advance(5000)
+  expect(log.opened.length).toBe(settled)
+})
+
+test("a click on the panel while Claude's prompt has the keyboard brings the keyboard to the panel", async ($, on) => {
+  const { clock, log } = factory(on)
+  await draftsReady($, clock)
+  // The stub's pane is never focused, as after Esc.
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const before = log.opened.filter((o) => o.focus).length
+  await ui.press({ key: 'header' })
+  await clock.settle()
+  expect(log.opened.filter((o) => o.focus).length).toBe(before + 1)
+  // Close must not open it again.
+  await ui.press({ key: 'close' })
+  await clock.settle()
+  expect(log.opened.filter((o) => o.focus).length).toBe(before + 1)
+})
+
+test('the panel says how to get back in when the prompt has the keyboard, and how to leave', async ($, on) => {
+  const { clock } = factory(on)
+  await draftsReady($, clock)
+  const away = await $.ui.mount({ ...PANE, props: { ...PANE.props, isFocused: false }, surface: 'terminal' })
+  expect(await away.find({ type: 'Text', text: /ctrl\+x tab or \/meme: use this panel · \/meme close/ })).toBeDefined()
+  await away.unmount()
+  const held = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await held.find({ type: 'Text', text: 'esc: back to Claude' })).toBeDefined()
+  // Terminal keys mean nothing elsewhere, and the desktop app has its own close mark.
+  const desktop = await $.ui.mount({ ...PANE, props: { ...PANE.props, isFocused: false }, surface: 'desktop' })
+  expect(await desktop.find({ type: 'Text', text: /ctrl\+x/ })).toBeUndefined()
+  expect(await desktop.find({ key: 'close' })).toBeUndefined()
+})
+
+test('Close and /meme close put the strip and the panel away, and keep the drafts', async ($, on) => {
+  const { clock, log } = factory(on, { narrow: true })
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => $.ui.resolve(e).Text({ children: ['the engine band'] }))
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.tool.call({ tool: TOOL, tool_use_id: 't1', request: 'standups that run long' })
+  await clock.settle()
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await band.press({ key: 'close' })
+  expect(await band.find({ type: 'Text', text: 'the engine band' })).toBeDefined()
+  const isPlaced = async () => JSON.parse((await $.tool.call({ tool: 'mcp__meme-factory__meme_factory_debug', tool_use_id: 'd1', action: 'status' })).result).pane.isPlaced
+  await $.command.run({ command: 'meme', args: '' })
+  expect(await isPlaced()).toBe(true)
+  const drafted = log.prompts.length
+  await $.command.run({ command: 'meme', args: 'close' })
+  expect(await isPlaced()).toBe(false)
+  // "close" is not a meme request, and the drafts are still there.
+  await clock.settle()
+  expect(log.prompts.length).toBe(drafted)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ key: 'approve' })).toBeDefined()
 })
 
 test('sending in the chat box returns at once, so Claude Code clears the field', async ($, on) => {
