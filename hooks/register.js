@@ -262,8 +262,8 @@ export function register(on) {
     // Register commands last: a taken name throws and skips the rest of the hook.
     await $.command.register({
       name: 'meme',
-      description: 'Open the Meme Factory panel, start a meme (/meme <what it is about>), or open /meme gallery or /meme settings in your browser',
-      argumentHint: '[what the meme is about | gallery | settings]',
+      description: 'Open the Meme Factory panel, start a meme (/meme <what it is about>), close it (/meme close), or open /meme gallery or /meme settings in your browser',
+      argumentHint: '[what the meme is about | close | gallery | settings]',
       immediate: true,
     })
     return next(e)
@@ -277,9 +277,11 @@ export function register(on) {
     // Claude's call opens the pane unasked, which the engine holds back below 144 columns.
     inBand = !(await openPane($, false))
     if (inBand) changed($)
+    const terminal = (await $.session.surfaces().catch(() => [])).includes('terminal')
     return {
       result:
-        'The Meme Factory is drafting this meme in a side panel. The user will review, refine, approve and post it there. Carry on with anything else; do not wait.',
+        'The Meme Factory is drafting this meme in a side panel. The user will review, refine, approve and post it there. Carry on with anything else; do not wait.' +
+        (terminal ? ' In the terminal the panel may sit just above the prompt instead; tell the user that /meme moves the keyboard into it and Esc comes back.' : ''),
     }
   }).catch(($, e, next) => ({ result: `The Meme Factory couldn't start: ${next.error?.message ?? 'unknown error'}` }))
 
@@ -333,6 +335,10 @@ export function register(on) {
       await openGallery($, request === 'settings' ? 'settings' : 'drafts')
       return { text: 'Opened the Meme Factory gallery in your browser.' }
     }
+    if (request === 'close') {
+      await closePanel($)
+      return {}
+    }
     if (request) startJob($, request, '')
     await openByYou($)
     return {}
@@ -344,14 +350,10 @@ export function register(on) {
   // A click on a button presses it but leaves the keyboard where it was, so after typing in Say the
   // next hotkey still types into Say. After each press the focus moves to the button pressed, or to
   // the header when the press redrew the panel without it; Talk's own job is to move it into Say.
+  // Open and Close take their site off the screen, so there is nothing left in it to focus.
   on('ui.press', async ($, e, next) => {
     const r = await next(e)
-    if (e.plugin === $.plugin.name && e.element !== 'talk') {
-      $.ui
-        .focus({ requestId: e.requestId, key: e.element })
-        .then((f) => (f?.deny ? $.ui.focus({ requestId: e.requestId, key: 'header' }) : f))
-        .catch(() => {})
-    }
+    if (e.plugin === $.plugin.name && !['open-pane', 'close'].includes(e.element)) void keepKeyboard($, e).catch(() => {})
     return r
   })
 
@@ -1408,7 +1410,43 @@ async function openByYou($) {
   if ((await openPane($, true)) && inBand) {
     inBand = false
     changed($)
+    takeKeyboard($, 5)
   }
+}
+
+// Pressed in the band, Open is refused the keyboard: the band still holds it, and as the band goes the
+// keys fall to Claude's prompt. So the pane asks again once the band is gone. Claude Code grants it
+// only over an empty prompt, so it never takes keys from something you're typing.
+function takeKeyboard($, tries) {
+  $.clock.after(100, async () => {
+    try {
+      const pane = (await $.ui.panes()).find((p) => p.id === PANE)
+      if (!pane?.isPlaced || pane.isFocused) return
+      await openPane($, true)
+      if (tries > 1) takeKeyboard($, tries - 1)
+    } catch {}
+  })
+}
+
+// After a press in the panel, the keyboard belongs in it. A click from Claude's prompt (the fullscreen
+// layout) presses the button and leaves the keyboard in the prompt, where $.ui.focus is refused, so
+// the pane asks for it first. As everywhere, it's granted only over an empty prompt.
+async function keepKeyboard($, e) {
+  const talk = e.element === 'talk'
+  if (e.requestId === PANE && e.surface === 'terminal') {
+    const pane = (await $.ui.panes()).find((p) => p.id === PANE)
+    if (pane?.isPlaced && !pane.isFocused) await openPane($, true)
+    else if (talk) return
+  } else if (talk) return
+  const f = await $.ui.focus({ requestId: e.requestId, key: talk ? 'chat' : e.element })
+  if (f?.deny && !talk) await $.ui.focus({ requestId: e.requestId, key: 'header' })
+}
+
+// Puts the panel (or the strip) away. The meme stays: /meme brings it back as it was.
+async function closePanel($) {
+  inBand = false
+  await $.ui.close({ id: PANE }).catch(() => {})
+  changed($)
 }
 
 // New: a fresh start, chat included.
@@ -1512,8 +1550,23 @@ function drawPane($, e) {
     children.push(...chatView($, el, inline))
   }
 
+  children.push(...keyboardRow($, el, e))
+
   // Above the prompt (a narrow terminal) every row counts, so drop the blank lines between sections.
   return Box({ flexDirection: 'column', rowGap: inline ? 0 : 1, children })
+}
+
+// Open (in the band) and Close, then how to move the keyboard in and out of the panel. Outside the
+// fullscreen layout Claude Code gets no mouse clicks, so without this a panel that lost the keyboard
+// looks stuck. It's always drawn, so the panel doesn't jump as the focus moves, and it's apart from
+// the header, where a long request squeezed the buttons. Other surfaces have their own close mark.
+function keyboardRow($, el, e) {
+  // In the band, the panel is one press away: the engine places a pane you open yourself.
+  const open = e.component === 'AbovePrompt' ? [el.Button({ key: 'open-pane', label: 'Open the panel', hotkey: 'e', plain: true, onPress: () => openByYou($) })] : []
+  if (e.surface !== 'terminal') return open
+  const hint = e.props?.isFocused ? 'esc: back to Claude' : 'ctrl+x tab or /meme: use this panel · /meme close'
+  const close = el.Button({ key: 'close', label: 'Close', hotkey: 'x', plain: true, onPress: () => closePanel($) })
+  return [row(el, [...open, close, el.Text({ dimColor: true, wrap: 'truncate-end', children: [hint] })])]
 }
 
 function row(el, children, columnGap = 2) {
@@ -1565,8 +1618,6 @@ function header($, el, e) {
     else if (post?.stage === 'error') status = Text({ color: 'error', wrap: 'truncate-end', children: [`✗ Not posted · ${name}`] })
     else status = Text({ color: 'success', wrap: 'truncate-end', children: [`✓ Approved · ${name}`] })
   }
-  // In the band, the panel is one press away: the engine places a pane you open yourself.
-  const open = e.component === 'AbovePrompt' ? [el.Button({ key: 'open-pane', label: 'Open the panel', hotkey: 'e', plain: true, onPress: () => openByYou($) })] : []
   // In the terminal the header is a Button that does nothing when pressed: a click on the panel's
   // top then counts as a press, which takes the keyboard out of the chat box (see the ui.press hook),
   // and a sent message has somewhere to land (see chatInput).
@@ -1574,7 +1625,7 @@ function header($, el, e) {
     e.surface === 'terminal'
       ? [el.Button({ key: 'header', label: 'Meme Factory', plain: true, onPress: () => {}, children: [brand(el, e), '  ', status] })]
       : [brand(el, e), status]
-  return Box({ flexDirection: 'row', columnGap: 2, alignItems: 'center', children: [...head, ...open] })
+  return Box({ flexDirection: 'row', columnGap: 2, alignItems: 'center', children: head })
 }
 
 // What the picture check is doing, in one dim line (nothing once it found nothing to fix).

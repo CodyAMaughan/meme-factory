@@ -45,7 +45,9 @@ Inside a session, `/plugin install meme-factory --marketplace CodyAMaughan/meme-
 3. **Remix in plain words.** Type in the chat box (`t` jumps to it): "meaner", "make it about the PM", "use 2", "different format", "approve it and post it to #social".
 4. **Approve and post.** `a` approves. Pick a channel (favorites first) and press `p`, or say where in the chat box ("post it to #social"). Confirm in the panel, and it posts while you keep working. You get the message link.
 
-Each screen shows its own actions first, then the same keys in the same place: `c` Copy, `n` New (a fresh start, chat included), `v` Browser and `t` Talk. After you send a message in the chat box, or click the panel's header, the keys work again.
+Each screen shows its own actions first, then the same keys in the same place: `c` Copy, `n` New (a fresh start, chat included), `v` Browser and `t` Talk. After you send a message in the chat box, the keys work again.
+
+In the terminal, the panel's last line says where the keyboard is. `Esc` goes back to Claude's prompt; `ctrl+x tab` or `/meme` returns to the panel. `x` closes it, and so does `/meme close` from the prompt; your drafts stay, and `/meme` brings them back. Clicking the panel works only in Claude Code's fullscreen layout (`/tui fullscreen`), because the standard one gets no mouse clicks.
 
 ### Steer it
 
@@ -120,7 +122,7 @@ The mod includes no posting integrations of its own: it uses the connectors you'
 | **Terminal.app**, **VS Code**, **Cursor**, tmux | A one-line note. Press `v` for the browser gallery. |
 | **Desktop app** | The meme, as an image. |
 
-In a wide window (about 144+ columns) the panel docks beside the transcript. In a narrower one it's a strip of up to six rows above the prompt. When Claude starts a meme in a window under 144 columns, Claude Code won't open the side panel for the mod on its own, so the strip shows above the prompt with **Open the panel** (`e`). Once you've opened the panel yourself, Claude's memes open it from 110 columns.
+In Claude Code's fullscreen layout (`/tui fullscreen`), a wide window (about 144+ columns) docks the panel beside the transcript. In the standard layout, or a narrower window, it's a few rows above the prompt. When Claude starts a meme in a window under 144 columns, Claude Code won't open the side panel for the mod on its own, so the strip shows above the prompt with **Open the panel** (`e`). Once you've opened the panel yourself, Claude's memes open it from 110 columns.
 
 ## The browser gallery
 
@@ -202,7 +204,8 @@ Previews in the browser gallery and posted links use the plain URL, so they show
 
 ## Troubleshooting
 
-- **The panel didn't open.** A panel the mod opens by itself waits for a window at least 144 columns wide, so in a narrower one the strip shows above the prompt. Press **Open the panel** in it (`e`, after `ctrl+x tab` or a click), or run `/meme`.
+- **The panel didn't open.** A panel the mod opens by itself waits for a window at least 144 columns wide, so in a narrower one the strip shows above the prompt. Run `/meme`, or press `ctrl+x tab` and then `e`. For a panel beside the conversation instead of above the prompt, switch to the fullscreen layout with `/tui fullscreen`.
+- **The panel stopped taking keys.** Claude's prompt has the keyboard. Press `ctrl+x tab` or run `/meme` to go back in, or `/meme close` to put it away.
 - **No picture in the terminal.** See [Pictures](#pictures). Press `v` to see it in the browser.
 - **"The gallery needs Python 3".** Install Python 3 (on Windows, from python.org or `winget install Python.Python.3.12`), or use the panel.
 - **"The posting helper needs Git for Windows here".** Claude Code on Windows runs hooks in Git Bash, or in PowerShell when it can't find it, where the helper's safety hooks can't run, so the helper won't post. Install [Git for Windows](https://gitforwindows.org), or set `CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe`. Posting to a Slack channel the panel lists doesn't use the helper.

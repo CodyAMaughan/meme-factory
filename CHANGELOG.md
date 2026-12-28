@@ -2,6 +2,16 @@
 
 All notable changes to Meme Factory. Versions follow [semantic versioning](https://semver.org).
 
+## 0.13.1 (2026-12-26)
+
+- **You can always get back into the panel in the terminal, and close it.** Once the panel lost the keyboard it looked stuck: outside Claude Code's fullscreen layout a terminal sends no mouse clicks, so clicking it did nothing, and nothing on screen named the keys that work.
+  - **The panel says how.** Its last line reads `ctrl+x tab or /meme: use this panel · /meme close` while Claude's prompt has the keyboard, and `esc: back to Claude` while the panel has it.
+  - **Close** (`x`) in the panel and the strip, and `/meme close` from the prompt. Your drafts stay: `/meme` brings them back.
+  - **Open the panel** (`e` in the strip) now hands the panel the keyboard. It used to open without it, so the next hotkey was typed into Claude's prompt.
+  - **Clicking a button or the header** in the fullscreen layout gives the panel the keyboard. The click pressed the button, but the keys stayed with Claude's prompt.
+  - **Open the panel** and **Close** sit on the last row, where a long request can't squeeze them.
+  - When Claude starts a meme in the terminal, it's told where the panel is and how to reach it, so it can tell you.
+
 ## 0.13.0 (2026-12-13)
 
 - **Say something with your meme.** A description can now go out with the meme: in the **Description** box on the Post-to screen (`d` in the panel), on the gallery's Post card, or from the chat box ("post it to #team and say 'happy Friday'"). Thanks to [@plainenough](https://github.com/plainenough) (#12, #14).

@@ -829,7 +829,8 @@ for (const [state, expected] of Object.entries(SHARED)) {
     test(`${layout}, state ${state}: the shared keys, in their place`, async ($, on) => {
       await reach($, on, state)
       const ui = await $.ui.mount({ ...target, surface: 'terminal' })
-      const buttons = await ui.findAll({ type: 'Button' })
+      // Close sits on its own last row, with the keyboard hint.
+      const buttons = (await ui.findAll({ type: 'Button' })).filter((b) => b.props.key !== 'close')
       const shared = buttons.filter((b) => b.props.key in HOTKEY)
       expect(shared.map((b) => b.props.key)).toEqual(expected)
       for (const b of shared) expect(b.props.hotkey).toBe(HOTKEY[b.props.key])
